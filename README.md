@@ -9,6 +9,8 @@ needs fundamental judgment.
 
 视频 / Video: 中文版（B站）<链接待填> · English version (YouTube) <link TBD>
 
+GitHub: https://github.com/quietquantlab/bbt-temperature-research
+
 ---
 
 ## 中文
