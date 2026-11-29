@@ -2,7 +2,7 @@
 
 [中文](#中文) · [English](#english)
 
-一句话结论 / TL;DR：确认是长期成长股就持有不动；量化在"挑出成长股"这件事上有
+一句话结论 / TL;DR：确认是长期成长股就持有不动；价格类技术指标在"挑出成长股"这件事上有
 结构性短板，需要基本面判断。/ If it's a confirmed long-term growth stock, hold it.
 Quant has a structural blind spot in picking growth stocks in the first place — that
 needs fundamental judgment.
@@ -25,7 +25,7 @@ Python 做的量化验证——从 6 只股票到 56 只标的，从简单统计
 
 1. **如果已经确认一只标的是长期成长股，持有不要动**——不管用这个指标设计追涨、
    抄底还是多空轮动的买卖规则，都系统性跑输简单的买入持有。
-2. **量化在"挑出成长股本身"这件事上有结构性短板**——这套框架能测"信号后收益
+2. **价格类技术指标在"挑出成长股本身"这件事上有结构性短板**——这套框架能测"信号后收益
    是否异于基准"，测不出"这家公司的生意好不好、护城河在不在"，那是基本面判断
    的问题。
 
