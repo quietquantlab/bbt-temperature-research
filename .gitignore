@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*$py.class
+*.env
+build_tmp/
+*.mp4
+*.aiff
+reports/bbt_daily_*.csv

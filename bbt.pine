@@ -1,0 +1,167 @@
+//@version=6
+indicator("BBT 布林温度 (日/周/月)", shorttitle="BBT", overlay=false, precision=2)
+
+// ============================ 输入 ============================
+GRP1 = "标的与数据源"
+symIn   = input.symbol("", "标的（留空 = 当前图表）", group = GRP1)
+srcMode = input.string("PE", "数据源", options = ["PE", "价格"], group = GRP1)
+epsId   = input.string("EARNINGS_PER_SHARE_DILUTED", "EPS 字段", options = ["EARNINGS_PER_SHARE_DILUTED", "EARNINGS_PER_SHARE_BASIC"], group = GRP1)
+
+GRP2 = "布林带"
+len  = input.int(20, "周期（根数）", minval = 2, group = GRP2)
+mult = input.float(2.0, "倍数", minval = 0.1, step = 0.1, group = GRP2)
+hold = input.bool(true, "状态保持（回到中轨才清除）", group = GRP2)
+
+GRP3 = "显示"
+upCol   = input.color(color.green, "上破颜色", group = GRP3)
+dnCol   = input.color(color.red, "下破颜色", group = GRP3)
+showTbl = input.bool(true, "显示信息面板", group = GRP3)
+
+GRP4 = "最新状态：嵌套方块（左下角重合）"
+showGlyph = input.bool(true, "在最右侧显示嵌套方块", group = GRP4)
+gOffset   = input.int(3, "距最后一根 K 线的根数", minval = 1, group = GRP4)
+gUnit     = input.int(2, "单位宽度（根）：月=4 周=2 日=1", minval = 1, group = GRP4)
+yUnit     = input.float(1.0, "单位高度（指标值）", minval = 0.1, step = 0.1, group = GRP4)
+baseY     = input.float(-7.0, "底边位置（指标值）", group = GRP4)
+noFill    = input.color(color.white, "无突破时的填充色", group = GRP4)
+
+if not timeframe.isdaily
+    runtime.error("BBT 需要在日线图上使用：周线和月线信号由日线数据聚合得出。")
+
+// ============================ 数据 ============================
+target = symIn == "" ? syminfo.tickerid : symIn
+px  = request.security(target, "D", close, gaps = barmerge.gaps_off)
+eps = request.financial(target, epsId, "TTM", gaps = barmerge.gaps_off, ignore_invalid_symbol = true)
+
+// PE 版：EPS <= 0 或缺失时为 na
+src = srcMode == "PE" ? (eps > 0 ? px / eps : na) : px
+
+// ============================ 函数 ============================
+// 周/月聚合布林：已结束周期的最后一个值（最近 n-1 个）+ 当前进行中的值，共 n 个
+f_agg(float s, bool newP, int n, float k) =>
+    var float[] hist = array.new_float()
+    if newP and not na(s[1])
+        array.push(hist, s[1])
+        if array.size(hist) > n - 1
+            array.shift(hist)
+    float basis = na
+    float up = na
+    float lo = na
+    int cnt = array.size(hist)
+    if not na(s) and cnt >= n - 1
+        float[] tmp = array.new_float()
+        for i = cnt - (n - 1) to cnt - 1
+            array.push(tmp, array.get(hist, i))
+        array.push(tmp, s)
+        basis := array.avg(tmp)
+        float dev = k * array.stdev(tmp)
+        up := basis + dev
+        lo := basis - dev
+    [basis, up, lo]
+
+// 信号：+1 / 0 / -1，并返回 %B
+f_sig(float cur, float basis, float up, float lo, bool hld) =>
+    var int st = 0
+    if na(cur) or na(up)
+        st := 0
+    else if cur > up
+        st := 1
+    else if cur < lo
+        st := -1
+    else if st == 1 and cur < basis
+        st := 0
+    else if st == -1 and cur > basis
+        st := 0
+    int raw = na(cur) or na(up) ? 0 : cur > up ? 1 : cur < lo ? -1 : 0
+    int sig = hld ? st : raw
+    float pb = (up - lo) > 0 ? (cur - lo) / (up - lo) : na
+    [sig, pb]
+
+f_fmt(int v) =>
+    v > 0 ? "+" + str.tostring(v) : str.tostring(v)
+
+f_pb(float v) =>
+    na(v) ? "n/a" : str.tostring(v, "0.00")
+
+f_col(int v) =>
+    v > 0 ? upCol : v < 0 ? dnCol : color.gray
+
+// ============================ 计算 ============================
+// 日线：直接在日线序列上算
+bD = ta.sma(src, len)
+dD = mult * ta.stdev(src, len)
+[sD, pbD] = f_sig(src, bD, bD + dD, bD - dD, hold)
+
+// 周线、月线：由日线聚合
+newW = timeframe.change("W")
+newM = timeframe.change("M")
+[bW, uW, lW] = f_agg(src, newW, len, mult)
+[sW, pbW] = f_sig(src, bW, uW, lW, hold)
+[bM, uM, lM] = f_agg(src, newM, len, mult)
+[sM, pbM] = f_sig(src, bM, uM, lM, hold)
+
+score = sD * 1 + sW * 2 + sM * 4
+
+// ============================ 温度历史 ============================
+plot(score, "温度", style = plot.style_columns, color = score > 0 ? upCol : score < 0 ? dnCol : color.gray)
+
+hline(0, "零轴", color = color.gray)
+hline(7, "+7 全上破", color = color.new(upCol, 70), linestyle = hline.style_dashed)
+hline(-7, "-7 全下破", color = color.new(dnCol, 70), linestyle = hline.style_dashed)
+
+// 数据窗口（不占图面）
+plot(sD, "日信号", display = display.data_window)
+plot(sW, "周信号", display = display.data_window)
+plot(sM, "月信号", display = display.data_window)
+plot(src, "指标值（PE/价格）", display = display.data_window)
+plot(eps, "TTM EPS", display = display.data_window)
+
+// ============================ 最新状态：嵌套方块 ============================
+// 三个方块左下角重合，边长比 月:周:日 = 4:2:1
+// 上破填 upCol，下破填 dnCol，无突破填 noFill（默认白底）
+var box gM = na
+var box gW = na
+var box gD = na
+if barstate.islast
+    if not na(gM)
+        box.delete(gM)
+    if not na(gW)
+        box.delete(gW)
+    if not na(gD)
+        box.delete(gD)
+    if showGlyph
+        int x0 = bar_index + gOffset
+        float y0 = baseY
+        color fM = sM > 0 ? upCol : sM < 0 ? dnCol : noFill
+        color fW = sW > 0 ? upCol : sW < 0 ? dnCol : noFill
+        color fD = sD > 0 ? upCol : sD < 0 ? dnCol : noFill
+        // 先画大的，后画小的，小方块盖在大方块上
+        gM := box.new(left = x0, top = y0 + 4 * yUnit, right = x0 + 4 * gUnit, bottom = y0, border_color = chart.fg_color, bgcolor = fM)
+        gW := box.new(left = x0, top = y0 + 2 * yUnit, right = x0 + 2 * gUnit, bottom = y0, border_color = chart.fg_color, bgcolor = fW)
+        gD := box.new(left = x0, top = y0 + 1 * yUnit, right = x0 + gUnit, bottom = y0, border_color = chart.fg_color, bgcolor = fD)
+
+// ============================ 信息面板 ============================
+var table tbl = table.new(position.top_right, 3, 6, border_width = 1)
+if showTbl and barstate.islast
+    table.cell(tbl, 0, 0, "周期")
+    table.cell(tbl, 1, 0, "信号")
+    table.cell(tbl, 2, 0, "%B")
+    table.cell(tbl, 0, 1, "日 ×1")
+    table.cell(tbl, 1, 1, f_fmt(sD * 1), text_color = f_col(sD))
+    table.cell(tbl, 2, 1, f_pb(pbD))
+    table.cell(tbl, 0, 2, "周 ×2")
+    table.cell(tbl, 1, 2, f_fmt(sW * 2), text_color = f_col(sW))
+    table.cell(tbl, 2, 2, f_pb(pbW))
+    table.cell(tbl, 0, 3, "月 ×4")
+    table.cell(tbl, 1, 3, f_fmt(sM * 4), text_color = f_col(sM))
+    table.cell(tbl, 2, 3, f_pb(pbM))
+    table.cell(tbl, 0, 4, "温度")
+    table.cell(tbl, 1, 4, f_fmt(score), text_color = f_col(score))
+    table.cell(tbl, 2, 4, "")
+    table.cell(tbl, 0, 5, srcMode)
+    table.cell(tbl, 1, 5, na(src) ? "n/a（EPS≤0 或无数据）" : str.tostring(src, "0.00"))
+    table.cell(tbl, 2, 5, "")
+
+// ============================ 警报 ============================
+alertcondition(score == 7, "BBT 全周期上破 (+7)", "日、周、月全部上破")
+alertcondition(score == -7, "BBT 全周期下破 (-7)", "日、周、月全部下破")
